@@ -1,0 +1,1780 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#0a1628">
+<title>CMFI Attendance</title>
+<link rel="manifest" href="manifest.json">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;600;700&family=Crimson+Pro:ital,wght@0,300;0,400;0,600;1,300;1,400&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js" crossorigin="anonymous"></script>
+<script>
+// Wait for jsPDF to load and make it globally accessible
+let jsPDFReady = false;
+
+function checkJsPDF() {
+  if (window.jspdf && window.jspdf.jsPDF) {
+    window.jsPDF = window.jspdf.jsPDF;
+    jsPDFReady = true;
+    console.log('✓ jsPDF loaded successfully');
+    return true;
+  } else if (window.jsPDF) {
+    jsPDFReady = true;
+    console.log('✓ jsPDF loaded successfully (already at window.jsPDF)');
+    return true;
+  }
+  return false;
+}
+
+// Check immediately
+checkJsPDF();
+
+// Check on load
+window.addEventListener('load', function() {
+  setTimeout(checkJsPDF, 100);
+});
+
+// Check on DOMContentLoaded as backup
+document.addEventListener('DOMContentLoaded', function() {
+  setTimeout(checkJsPDF, 200);
+});
+</script>
+<style>
+  :root {
+    --navy: #0a1628;
+    --navy-mid: #112240;
+    --navy-light: #1a3458;
+    --gold: #c9a84c;
+    --gold-light: #e8c97a;
+    --gold-pale: #f5e6c0;
+    --white: #f8f4ec;
+    --red: #c0392b;
+    --green: #27ae60;
+    --green-dark: #1e8449;
+    --text-muted: #8a9bb0;
+    --border: rgba(201,168,76,0.2);
+    --card-bg: rgba(17,34,64,0.8);
+    --radius: 12px;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: 'Crimson Pro', Georgia, serif;
+    background: var(--navy);
+    color: var(--white);
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* Background texture */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background: 
+      radial-gradient(ellipse at 20% 20%, rgba(201,168,76,0.08) 0%, transparent 50%),
+      radial-gradient(ellipse at 80% 80%, rgba(26,52,88,0.6) 0%, transparent 50%);
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  #app { position: relative; z-index: 1; }
+
+  /* ─── HEADER ─── */
+  header {
+    background: linear-gradient(135deg, var(--navy-mid) 0%, var(--navy) 100%);
+    border-bottom: 1px solid var(--border);
+    padding: 16px 20px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    position: sticky;
+    top: 0;
+    z-index: 100;
+    backdrop-filter: blur(10px);
+  }
+
+  .logo-area {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .logo-img {
+    width: 40px;
+    height: 40px;
+    border-radius: 8px;
+  }
+
+  .logo-text h1 {
+    font-family: 'Cinzel', serif;
+    font-size: 18px;
+    font-weight: 700;
+    color: var(--gold);
+    letter-spacing: 3px;
+    line-height: 1;
+  }
+
+  .logo-text small {
+    font-size: 10px;
+    color: var(--text-muted);
+    letter-spacing: 1px;
+    text-transform: uppercase;
+  }
+
+  .location-badge {
+    background: var(--gold);
+    color: var(--navy);
+    font-family: 'Cinzel', serif;
+    font-size: 11px;
+    font-weight: 700;
+    padding: 4px 12px;
+    border-radius: 20px;
+    letter-spacing: 1px;
+    cursor: pointer;
+    transition: all 0.2s;
+  }
+  .location-badge:hover { background: var(--gold-light); }
+
+  /* ─── DASHBOARD ─── */
+  .dash-grid { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:16px; }
+  .dash-card { background:var(--card-bg); border:1px solid var(--border); border-radius:var(--radius); padding:14px; }
+  .dash-card.full { grid-column:1/-1; }
+  .dash-big { font-size:28px; font-weight:700; line-height:1; }
+  .dash-label { font-size:10px; color:var(--text-muted); text-transform:uppercase; letter-spacing:1px; margin-top:4px; }
+  .dash-sub { font-size:12px; color:var(--text-muted); margin-top:2px; }
+  .trend-up { color:var(--green); }
+  .trend-down { color:var(--red); }
+  .trend-flat { color:var(--gold); }
+  .sparkline { width:100%; height:48px; margin-top:8px; }
+  .sparkline path { fill:none; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+  .sparkline .area { fill-opacity:0.15; stroke:none; }
+  .alert-card { background:rgba(192,57,43,0.1); border:1px solid rgba(192,57,43,0.3); border-radius:var(--radius); padding:12px 14px; margin-bottom:8px; display:flex; align-items:center; gap:10px; }
+  .alert-dot { width:8px; height:8px; border-radius:50%; background:var(--red); flex-shrink:0; }
+  .streak-badge { display:inline-flex; align-items:center; gap:4px; background:var(--navy-light); border-radius:20px; padding:2px 10px; font-size:11px; color:var(--gold-light); margin-top:4px; }
+  .chart-bar-v { display:flex; align-items:flex-end; gap:6px; height:100px; margin-top:8px; padding-top:4px; }
+  .chart-col { flex:1; display:flex; flex-direction:column; align-items:center; gap:4px; }
+  .chart-col .bar { width:100%; border-radius:4px 4px 0 0; transition:height 0.5s; min-height:2px; }
+  .chart-col .lbl { font-size:9px; color:var(--text-muted); white-space:nowrap; }
+  .chart-col .val { font-size:10px; font-weight:600; }
+  .section-title { font-family:'Cinzel',serif; font-size:14px; color:var(--gold); letter-spacing:1px; margin-bottom:8px; }
+  .import-area { border:2px dashed var(--border); border-radius:var(--radius); padding:20px; text-align:center; cursor:pointer; transition:border-color 0.2s; }
+  .import-area:hover { border-color:var(--gold); }
+
+  /* ─── SCROLLBAR ─── */
+  .scrollable::-webkit-scrollbar {
+    width: 8px;
+  }
+  .scrollable::-webkit-scrollbar-track {
+    background: var(--navy-light);
+    border-radius: 4px;
+  }
+  .scrollable::-webkit-scrollbar-thumb {
+    background: var(--gold);
+    border-radius: 4px;
+  }
+  .scrollable::-webkit-scrollbar-thumb:hover {
+    background: var(--gold-light);
+  }
+  /* Firefox scrollbar */
+  .scrollable {
+    scrollbar-width: thin;
+    scrollbar-color: var(--gold) var(--navy-light);
+  }
+
+  /* ─── NAV ─── */
+  nav {
+    display: flex;
+    background: var(--navy-mid);
+    border-bottom: 1px solid var(--border);
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  nav::-webkit-scrollbar { display: none; }
+
+  .nav-btn {
+    flex: 1;
+    min-width: 80px;
+    padding: 12px 8px;
+    background: none;
+    border: none;
+    color: var(--text-muted);
+    font-family: 'Crimson Pro', serif;
+    font-size: 13px;
+    cursor: pointer;
+    border-bottom: 2px solid transparent;
+    transition: all 0.2s;
+    white-space: nowrap;
+  }
+
+  .nav-btn.active {
+    color: var(--gold);
+    border-bottom-color: var(--gold);
+  }
+
+  .nav-btn:hover { color: var(--gold-light); }
+
+  /* ─── PAGES ─── */
+  .page {
+    display: none;
+    padding: 20px;
+    max-width: 900px;
+    margin: 0 auto;
+  }
+  .page.active { display: block; }
+
+  /* ─── BUTTONS ─── */
+  .btn {
+    padding: 10px 20px;
+    border: none;
+    border-radius: var(--radius);
+    font-family: 'Crimson Pro', serif;
+    font-size: 14px;
+    cursor: pointer;
+    transition: all 0.2s;
+    font-weight: 600;
+  }
+
+  .btn-primary {
+    background: var(--gold);
+    color: var(--navy);
+  }
+  .btn-primary:hover { background: var(--gold-light); }
+  .btn-primary:disabled {
+    background: var(--navy-light);
+    color: var(--text-muted);
+    cursor: not-allowed;
+  }
+
+  .btn-secondary {
+    background: var(--navy-mid);
+    color: var(--white);
+    border: 1px solid var(--border);
+  }
+  .btn-secondary:hover { background: var(--navy-light); }
+
+  .btn-danger {
+    background: var(--red);
+    color: var(--white);
+  }
+  .btn-danger:hover { opacity: 0.9; }
+
+  .btn-sm {
+    padding: 6px 12px;
+    font-size: 12px;
+  }
+
+  .btn-icon {
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 50%;
+  }
+
+  /* ─── FORMS ─── */
+  .form-group {
+    margin-bottom: 16px;
+  }
+
+  .form-label {
+    display: block;
+    font-size: 13px;
+    color: var(--gold-light);
+    margin-bottom: 6px;
+    font-weight: 600;
+  }
+
+  .form-input,
+  .form-select {
+    width: 100%;
+    padding: 10px 12px;
+    background: var(--navy-light);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    color: var(--white);
+    font-family: 'Crimson Pro', serif;
+    font-size: 14px;
+  }
+
+  .form-input:focus,
+  .form-select:focus {
+    outline: none;
+    border-color: var(--gold);
+  }
+
+  /* ─── CARDS ─── */
+  .card {
+    background: var(--card-bg);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 16px;
+    margin-bottom: 12px;
+  }
+
+  .card-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 12px;
+  }
+
+  .card-title {
+    font-family: 'Cinzel', serif;
+    font-size: 16px;
+    color: var(--gold);
+    font-weight: 600;
+  }
+
+  /* ─── MODALS ─── */
+  .modal-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(10,22,40,0.9);
+    backdrop-filter: blur(4px);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    z-index: 1000;
+    padding: 20px;
+  }
+
+  .modal-overlay.active { display: flex; }
+
+  .modal {
+    background: var(--navy);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    max-width: 500px;
+    width: 100%;
+    max-height: 90vh;
+    overflow-y: auto;
+    box-shadow: 0 10px 40px rgba(0,0,0,0.5);
+  }
+
+  .modal-header {
+    padding: 20px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+
+  .modal-title {
+    font-family: 'Cinzel', serif;
+    font-size: 18px;
+    color: var(--gold);
+    font-weight: 600;
+  }
+
+  .modal-close {
+    background: none;
+    border: none;
+    color: var(--text-muted);
+    font-size: 24px;
+    cursor: pointer;
+    padding: 0;
+    width: 32px;
+    height: 32px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .modal-close:hover { color: var(--gold); }
+
+  .modal-body {
+    padding: 20px;
+  }
+
+  .modal-footer {
+    padding: 16px 20px;
+    border-top: 1px solid var(--border);
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+  }
+
+  /* ─── ATTENDANCE GRID ─── */
+  .attendance-grid {
+    display: grid;
+    gap: 10px;
+  }
+
+  .attendance-row {
+    display: grid;
+    grid-template-columns: 1fr auto auto auto;
+    gap: 8px;
+    align-items: center;
+    padding: 12px;
+    background: var(--card-bg);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+  }
+
+  .member-name {
+    font-size: 14px;
+    font-weight: 600;
+  }
+
+  .member-group {
+    font-size: 11px;
+    color: var(--text-muted);
+    margin-top: 2px;
+  }
+
+  .attendance-btn {
+    width: 70px;
+    padding: 6px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--navy-mid);
+    color: var(--text-muted);
+    font-size: 12px;
+    cursor: pointer;
+    transition: all 0.2s;
+  }
+
+  .attendance-btn.present {
+    background: var(--green);
+    border-color: var(--green-dark);
+    color: white;
+  }
+
+  .attendance-btn.absent {
+    background: var(--red);
+    border-color: #a03020;
+    color: white;
+  }
+
+  .attendance-btn.excused {
+    background: var(--gold);
+    border-color: #b8993c;
+    color: var(--navy);
+  }
+
+  /* ─── MEMBER LIST ─── */
+  .member-list {
+    display: grid;
+    gap: 10px;
+  }
+
+  .member-card {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 14px;
+    background: var(--card-bg);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+  }
+
+  .member-info {
+    flex: 1;
+  }
+
+  .member-stats {
+    font-size: 12px;
+    color: var(--text-muted);
+    margin-top: 4px;
+  }
+
+  .member-actions {
+    display: flex;
+    gap: 6px;
+  }
+
+  /* ─── REPORT TABLES ─── */
+  .report-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin-top: 12px;
+  }
+
+  .report-table th,
+  .report-table td {
+    padding: 10px;
+    text-align: left;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .report-table th {
+    font-family: 'Cinzel', serif;
+    font-size: 12px;
+    color: var(--gold);
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+  }
+
+  .report-table td {
+    font-size: 13px;
+  }
+
+  .report-table tr:hover {
+    background: var(--navy-mid);
+  }
+
+  /* ─── BAR CHARTS ─── */
+  .bar-chart {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .bar-row {
+    display: grid;
+    grid-template-columns: 60px 1fr 50px;
+    gap: 10px;
+    align-items: center;
+  }
+
+  .bar-label {
+    font-size: 12px;
+    color: var(--text-muted);
+  }
+
+  .bar-track {
+    height: 20px;
+    background: var(--navy-light);
+    border-radius: 10px;
+    overflow: hidden;
+  }
+
+  .bar-fill {
+    height: 100%;
+    background: var(--gold);
+    border-radius: 10px;
+    transition: width 0.5s;
+  }
+
+  .bar-fill.green {
+    background: var(--green);
+  }
+
+  .bar-val {
+    font-size: 13px;
+    font-weight: 600;
+    text-align: right;
+  }
+
+  /* ─── SESSIONS LIST ─── */
+  .session-card {
+    background: var(--card-bg);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 14px;
+    margin-bottom: 10px;
+    cursor: pointer;
+    transition: all 0.2s;
+  }
+
+  .session-card:hover {
+    border-color: var(--gold);
+  }
+
+  .session-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 8px;
+  }
+
+  .session-date {
+    font-size: 16px;
+    font-weight: 600;
+    color: var(--gold-light);
+  }
+
+  .session-badge {
+    font-size: 11px;
+    padding: 4px 8px;
+    border-radius: 12px;
+    background: var(--navy-light);
+    color: var(--text-muted);
+  }
+
+  .session-stats {
+    display: flex;
+    gap: 16px;
+    font-size: 13px;
+    color: var(--text-muted);
+  }
+
+  /* ─── TOAST ─── */
+  #toast {
+    position: fixed;
+    bottom: 80px;
+    left: 50%;
+    transform: translateX(-50%) translateY(100px);
+    background: var(--navy-mid);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 12px 20px;
+    font-size: 14px;
+    z-index: 2000;
+    opacity: 0;
+    transition: all 0.3s;
+    pointer-events: none;
+  }
+
+  #toast.show {
+    transform: translateX(-50%) translateY(0);
+    opacity: 1;
+  }
+
+  #toast.success {
+    border-color: var(--green);
+    color: var(--green);
+  }
+
+  #toast.error {
+    border-color: var(--red);
+    color: var(--red);
+  }
+
+  /* ─── RESPONSIVE ─── */
+  @media (max-width: 600px) {
+    .dash-grid {
+      grid-template-columns: 1fr;
+    }
+
+    .card-header {
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 10px;
+    }
+
+    .attendance-row {
+      grid-template-columns: 1fr;
+      gap: 10px;
+    }
+
+    .attendance-btn {
+      width: 100%;
+    }
+
+    .modal {
+      margin: 10px;
+    }
+  }
+</style>
+</head>
+<body>
+
+<div id="app">
+  <header>
+    <div class="logo-area">
+      <img src="icon.png" alt="CMFI Logo" class="logo-img">
+      <div class="logo-text">
+        <h1>CMFI SA</h1>
+        <small>Attendance Tracker</small>
+      </div>
+    </div>
+    <div class="location-badge" onclick="toggleLocation()" id="headerLocation">Westdene</div>
+  </header>
+
+  <nav>
+    <button class="nav-btn active" onclick="showPage('dashboard')">Dashboard</button>
+    <button class="nav-btn" onclick="showPage('attendance')">Attendance</button>
+    <button class="nav-btn" onclick="showPage('members')">Members</button>
+    <button class="nav-btn" onclick="showPage('reports')">Reports</button>
+    <button class="nav-btn" onclick="showPage('sessions')">Sessions</button>
+    <button class="nav-btn" onclick="showPage('data')">Data</button>
+  </nav>
+
+  <!-- DASHBOARD PAGE -->
+  <div id="dashboard" class="page active">
+    <div class="section-title">Analytics · <span id="dashLocation">Westdene</span></div>
+    
+    <div class="dash-grid">
+      <!-- Avg Attendance -->
+      <div class="dash-card">
+        <div id="dashAvgPct" class="dash-big trend-up">—</div>
+        <div class="dash-label">Avg Attendance</div>
+        <div id="dashAvgTrend" class="dash-sub">—</div>
+      </div>
+
+      <!-- Total Sessions -->
+      <div class="dash-card">
+        <div id="dashTotalSessions" class="dash-big">0</div>
+        <div class="dash-label">Total Sessions</div>
+        <div id="dashThisMonth" class="dash-sub">—</div>
+      </div>
+
+      <!-- Best Session -->
+      <div class="dash-card">
+        <div id="dashBestPct" class="dash-big trend-up">—</div>
+        <div class="dash-label">Best Session</div>
+        <div id="dashBestDate" class="dash-sub">—</div>
+      </div>
+
+      <!-- Total Members -->
+      <div class="dash-card">
+        <div id="dashTotalMembers" class="dash-big">0</div>
+        <div class="dash-label">Active Members</div>
+        <div id="dashMemberGroups" class="dash-sub">—</div>
+      </div>
+
+      <!-- Weekly Trend -->
+      <div class="dash-card full">
+        <div class="dash-label" id="dashWeeklyLabel">Weekly Trend</div>
+        <div class="chart-bar-v" id="dashWeeklyChart"></div>
+      </div>
+
+      <!-- Monthly Comparison -->
+      <div class="dash-card full">
+        <div class="dash-label">Monthly Average</div>
+        <div id="dashMonthlyBars"></div>
+      </div>
+
+      <!-- At Risk Members -->
+      <div class="dash-card full">
+        <div class="dash-label">Members Below 50%</div>
+        <div id="dashAtRisk" style="margin-top:8px;"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ATTENDANCE PAGE -->
+  <div id="attendance" class="page">
+    <div class="card-header" style="margin-bottom: 16px;">
+      <div>
+        <div class="card-title">Mark Attendance</div>
+        <div style="font-size: 12px; color: var(--text-muted); margin-top: 4px;">
+          <span id="attendanceDate">Select a date</span> · <span id="attendanceLocation">Westdene</span>
+        </div>
+      </div>
+      <div style="display: flex; gap: 10px;">
+        <input type="date" id="sessionDateInput" class="form-input" style="width: auto;">
+        <button class="btn btn-primary" onclick="loadOrCreateSession()">Load Session</button>
+      </div>
+    </div>
+
+    <div id="attendanceList" class="attendance-grid">
+      <div style="color: var(--text-muted); padding: 40px; text-align: center;">
+        Select a date to load or create a session
+      </div>
+    </div>
+
+    <div id="attendanceSave" style="display: none; margin-top: 20px; text-align: right;">
+      <button class="btn btn-primary" onclick="saveAttendance()">Save Attendance</button>
+    </div>
+  </div>
+
+  <!-- MEMBERS PAGE -->
+  <div id="members" class="page">
+    <div class="card-header" style="margin-bottom: 16px;">
+      <div class="card-title">Members Directory</div>
+      <button class="btn btn-primary btn-sm" onclick="showModal('addMemberModal')">+ Add Member</button>
+    </div>
+
+    <div id="membersList" class="member-list"></div>
+  </div>
+
+  <!-- REPORTS PAGE -->
+  <div id="reports" class="page">
+    <div class="card-header" style="margin-bottom: 16px;">
+      <div>
+        <div class="card-title">Attendance Reports</div>
+        <div style="font-size: 12px; color: var(--text-muted); margin-top: 4px;" id="reportsLocation">Westdene</div>
+      </div>
+      <button class="btn btn-secondary btn-sm" onclick="exportReportPDF()">Export PDF</button>
+    </div>
+
+    <div class="card">
+      <div style="font-family: 'Cinzel', serif; font-size: 14px; color: var(--gold); margin-bottom: 12px;">Individual Attendance</div>
+      <table class="report-table" id="reportTable">
+        <thead>
+          <tr>
+            <th>Member</th>
+            <th>Group</th>
+            <th>Present</th>
+            <th>Absent</th>
+            <th>Excused</th>
+            <th>Rate</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </div>
+
+    <div class="card">
+      <div style="font-family: 'Cinzel', serif; font-size: 14px; color: var(--gold); margin-bottom: 12px;">Session History</div>
+      <table class="report-table" id="sessionHistoryTable">
+        <thead>
+          <tr>
+            <th>Date</th>
+            <th>Location</th>
+            <th>Present</th>
+            <th>Total</th>
+            <th>Rate</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- SESSIONS PAGE -->
+  <div id="sessions" class="page">
+    <div class="card-header" style="margin-bottom: 16px;">
+      <div>
+        <div class="card-title">Session History</div>
+        <div style="font-size: 12px; color: var(--text-muted); margin-top: 4px;" id="sessionsLocation">Westdene</div>
+      </div>
+    </div>
+
+    <div id="sessionsList"></div>
+  </div>
+
+  <!-- DATA PAGE -->
+  <div id="data" class="page">
+    <div class="section-title">Data Management</div>
+
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">Export Data</div>
+        <button class="btn btn-secondary btn-sm" onclick="exportData()">Download JSON</button>
+      </div>
+      <p style="font-size: 13px; color: var(--text-muted);">
+        Download all members and sessions as a JSON file for backup or transfer.
+      </p>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">Import Data</div>
+        <button class="btn btn-secondary btn-sm" onclick="showImportModal()">Choose File</button>
+      </div>
+      <p style="font-size: 13px; color: var(--text-muted);">
+        Import members and sessions from a JSON file. Duplicates will be skipped.
+      </p>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title" style="color: var(--red);">Danger Zone</div>
+      </div>
+      <button class="btn btn-danger btn-sm" onclick="confirmClearData()">Clear All Data</button>
+      <p style="font-size: 12px; color: var(--text-muted); margin-top: 8px;">
+        This will delete all members and sessions. This action cannot be undone.
+      </p>
+    </div>
+  </div>
+</div>
+
+<!-- ADD MEMBER MODAL -->
+<div id="addMemberModal" class="modal-overlay" onclick="if(event.target===this) closeModal('addMemberModal')">
+  <div class="modal">
+    <div class="modal-header">
+      <div class="modal-title">Add New Member</div>
+      <button class="modal-close" onclick="closeModal('addMemberModal')">&times;</button>
+    </div>
+    <div class="modal-body">
+      <div class="form-group">
+        <label class="form-label">Full Name</label>
+        <input type="text" id="memberName" class="form-input" placeholder="John Doe">
+      </div>
+      <div class="form-group">
+        <label class="form-label">Group</label>
+        <select id="memberGroup" class="form-select">
+          <option value="Westdene">Westdene</option>
+          <option value="VP">VP</option>
+          <option value="Both">Both</option>
+          <option value="Guest">Guest</option>
+        </select>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" onclick="closeModal('addMemberModal')">Cancel</button>
+      <button class="btn btn-primary" onclick="addMember()">Add Member</button>
+    </div>
+  </div>
+</div>
+
+<!-- EDIT MEMBER MODAL -->
+<div id="editMemberModal" class="modal-overlay" onclick="if(event.target===this) closeModal('editMemberModal')">
+  <div class="modal">
+    <div class="modal-header">
+      <div class="modal-title">Edit Member</div>
+      <button class="modal-close" onclick="closeModal('editMemberModal')">&times;</button>
+    </div>
+    <div class="modal-body">
+      <input type="hidden" id="editMemberId">
+      <div class="form-group">
+        <label class="form-label">Full Name</label>
+        <input type="text" id="editMemberName" class="form-input">
+      </div>
+      <div class="form-group">
+        <label class="form-label">Group</label>
+        <select id="editMemberGroup" class="form-select">
+          <option value="Westdene">Westdene</option>
+          <option value="VP">VP</option>
+          <option value="Both">Both</option>
+          <option value="Guest">Guest</option>
+        </select>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" onclick="closeModal('editMemberModal')">Cancel</button>
+      <button class="btn btn-primary" onclick="saveEditMember()">Save Changes</button>
+    </div>
+  </div>
+</div>
+
+<!-- IMPORT MODAL -->
+<div id="importModal" class="modal-overlay" onclick="if(event.target===this) closeModal('importModal')">
+  <div class="modal">
+    <div class="modal-header">
+      <div class="modal-title">Import Data</div>
+      <button class="modal-close" onclick="closeModal('importModal')">&times;</button>
+    </div>
+    <div class="modal-body">
+      <div class="import-area" onclick="document.getElementById('importFileInput').click()">
+        <div style="font-size: 14px; margin-bottom: 8px;">📁 Click to select JSON file</div>
+        <div id="importFileName" style="font-size: 12px; color: var(--text-muted);">No file selected</div>
+      </div>
+      <input type="file" id="importFileInput" accept=".json" style="display: none;" onchange="handleImportFile(this)">
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" onclick="closeModal('importModal')">Cancel</button>
+      <button class="btn btn-primary" id="importBtn" onclick="doImport()" disabled>Import</button>
+    </div>
+  </div>
+</div>
+
+<!-- LOCATION MODAL -->
+<div id="locationModal" class="modal-overlay" onclick="if(event.target===this) closeModal('locationModal')">
+  <div class="modal">
+    <div class="modal-header">
+      <div class="modal-title">Select Location</div>
+      <button class="modal-close" onclick="closeModal('locationModal')">&times;</button>
+    </div>
+    <div class="modal-body">
+      <div style="display: flex; flex-direction: column; gap: 10px;">
+        <button class="btn btn-primary" onclick="setLocation('Westdene')">Westdene</button>
+        <button class="btn btn-primary" onclick="setLocation('VP')">VP</button>
+        <button class="btn btn-primary" onclick="setLocation('Joint')">Joint Meeting</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+// ══════════════════════════════════════════════
+//  STATE & STORAGE
+// ══════════════════════════════════════════════
+
+const DB = {
+  save: (key, data) => localStorage.setItem(key, JSON.stringify(data)),
+  load: (key) => {
+    const data = localStorage.getItem(key);
+    return data ? JSON.parse(data) : null;
+  },
+  clear: () => localStorage.clear()
+};
+
+const state = {
+  members: DB.load('members') || [],
+  sessions: DB.load('sessions') || [],
+  location: DB.load('location') || 'Westdene',
+  currentSession: null
+};
+
+function generateUniqueId() {
+  return Date.now().toString(36) + Math.random().toString(36).substr(2);
+}
+
+// ══════════════════════════════════════════════
+//  LOCATION MANAGEMENT
+// ══════════════════════════════════════════════
+
+function toggleLocation() {
+  showModal('locationModal');
+}
+
+function setLocation(loc) {
+  state.location = loc;
+  DB.save('location', loc);
+  document.getElementById('headerLocation').textContent = loc;
+  closeModal('locationModal');
+  renderDashboard();
+  renderAttendance();
+  renderReports();
+  renderSessionsList();
+}
+
+// ══════════════════════════════════════════════
+//  NAVIGATION
+// ══════════════════════════════════════════════
+
+function showPage(pageId) {
+  document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
+  
+  document.getElementById(pageId).classList.add('active');
+  event.target.classList.add('active');
+
+  if (pageId === 'dashboard') renderDashboard();
+  if (pageId === 'attendance') renderAttendance();
+  if (pageId === 'members') renderMembersPage();
+  if (pageId === 'reports') renderReports();
+  if (pageId === 'sessions') renderSessionsList();
+}
+
+// ══════════════════════════════════════════════
+//  MODALS
+// ══════════════════════════════════════════════
+
+function showModal(id) {
+  document.getElementById(id).classList.add('active');
+}
+
+function closeModal(id) {
+  document.getElementById(id).classList.remove('active');
+}
+
+// ══════════════════════════════════════════════
+//  TOAST NOTIFICATIONS
+// ══════════════════════════════════════════════
+
+function showToast(message, type = 'success') {
+  const toast = document.getElementById('toast');
+  toast.textContent = message;
+  toast.className = 'show ' + type;
+  setTimeout(() => {
+    toast.className = '';
+  }, 3000);
+}
+
+// ══════════════════════════════════════════════
+//  MEMBERS MANAGEMENT
+// ══════════════════════════════════════════════
+
+function addMember() {
+  const name = document.getElementById('memberName').value.trim();
+  const group = document.getElementById('memberGroup').value;
+  
+  if (!name) {
+    showToast('Please enter a name', 'error');
+    return;
+  }
+
+  const member = {
+    id: generateUniqueId(),
+    name,
+    group
+  };
+
+  state.members.push(member);
+  DB.save('members', state.members);
+  
+  closeModal('addMemberModal');
+  document.getElementById('memberName').value = '';
+  renderMembersPage();
+  showToast('Member added successfully');
+}
+
+function editMember(id) {
+  const member = state.members.find(m => m.id === id);
+  if (!member) return;
+
+  document.getElementById('editMemberId').value = id;
+  document.getElementById('editMemberName').value = member.name;
+  document.getElementById('editMemberGroup').value = member.group;
+  showModal('editMemberModal');
+}
+
+function saveEditMember() {
+  const id = document.getElementById('editMemberId').value;
+  const name = document.getElementById('editMemberName').value.trim();
+  const group = document.getElementById('editMemberGroup').value;
+
+  if (!name) {
+    showToast('Please enter a name', 'error');
+    return;
+  }
+
+  const member = state.members.find(m => m.id === id);
+  if (member) {
+    member.name = name;
+    member.group = group;
+    DB.save('members', state.members);
+    closeModal('editMemberModal');
+    renderMembersPage();
+    renderReports();
+    showToast('Member updated successfully');
+  }
+}
+
+function deleteMember(id) {
+  if (!confirm('Delete this member? Their attendance history will remain in past sessions.')) return;
+  
+  state.members = state.members.filter(m => m.id !== id);
+  DB.save('members', state.members);
+  renderMembersPage();
+  renderReports();
+  showToast('Member deleted');
+}
+
+function renderMembersPage() {
+  const container = document.getElementById('membersList');
+  const members = state.members.sort((a, b) => a.name.localeCompare(b.name));
+
+  if (!members.length) {
+    container.innerHTML = '<div style="color: var(--text-muted); padding: 40px; text-align: center;">No members yet. Click "Add Member" to get started.</div>';
+    return;
+  }
+
+  // Calculate stats for each member
+  const memberStats = members.map(m => {
+    const sessions = state.sessions.filter(s => 
+      s.location === state.location || 
+      state.location === 'Joint' || 
+      s.location === 'Joint' ||
+      m.group === 'Both' ||
+      m.group === 'Guest'
+    );
+    
+    let present = 0, absent = 0, excused = 0, total = 0;
+    
+    sessions.forEach(s => {
+      if (s.attendance[m.id] != null) {
+        total++;
+        if (s.attendance[m.id] === true) present++;
+        else if (s.attendance[m.id] === false) absent++;
+        else if (s.attendance[m.id] === 'excused') excused++;
+      }
+    });
+
+    const rate = total > 0 ? Math.round((present / total) * 100) : 0;
+    
+    return { ...m, present, absent, excused, total, rate };
+  });
+
+  container.innerHTML = memberStats.map(m => `
+    <div class="member-card">
+      <div class="member-info">
+        <div class="member-name">${m.name}</div>
+        <div class="member-group">${m.group}</div>
+        <div class="member-stats">
+          ${m.total > 0 ? `${m.rate}% attendance · ${m.present}/${m.total} sessions` : 'No attendance recorded'}
+        </div>
+      </div>
+      <div class="member-actions">
+        <button class="btn btn-secondary btn-sm" onclick="editMember('${m.id}')">Edit</button>
+        <button class="btn btn-danger btn-sm" onclick="deleteMember('${m.id}')">Delete</button>
+      </div>
+    </div>
+  `).join('');
+}
+
+// ══════════════════════════════════════════════
+//  ATTENDANCE MARKING
+// ══════════════════════════════════════════════
+
+function loadOrCreateSession() {
+  const date = document.getElementById('sessionDateInput').value;
+  if (!date) {
+    showToast('Please select a date', 'error');
+    return;
+  }
+
+  // Try to find existing session
+  let session = state.sessions.find(s => s.date === date && s.location === state.location);
+  
+  if (!session) {
+    // Create new session
+    session = {
+      id: generateUniqueId(),
+      date,
+      location: state.location,
+      attendance: {}
+    };
+    state.sessions.push(session);
+  }
+
+  state.currentSession = session;
+  renderAttendanceList();
+}
+
+function renderAttendance() {
+  const today = new Date().toISOString().split('T')[0];
+  document.getElementById('sessionDateInput').value = today;
+  document.getElementById('attendanceLocation').textContent = state.location;
+  
+  // Clear current session
+  state.currentSession = null;
+  document.getElementById('attendanceList').innerHTML = '<div style="color: var(--text-muted); padding: 40px; text-align: center;">Select a date to load or create a session</div>';
+  document.getElementById('attendanceSave').style.display = 'none';
+}
+
+function renderAttendanceList() {
+  const session = state.currentSession;
+  if (!session) return;
+
+  const sessionDate = new Date(session.date + 'T00:00:00');
+  document.getElementById('attendanceDate').textContent = sessionDate.toLocaleDateString('en-ZA', { 
+    weekday: 'short', 
+    year: 'numeric', 
+    month: 'short', 
+    day: 'numeric' 
+  });
+
+  // Filter members based on location
+  let members = state.members;
+  if (session.location !== 'Joint') {
+    members = members.filter(m => 
+      m.group === session.location || 
+      m.group === 'Both' || 
+      m.group === 'Guest'
+    );
+  }
+
+  members = members.sort((a, b) => a.name.localeCompare(b.name));
+
+  const container = document.getElementById('attendanceList');
+  container.innerHTML = members.map(m => {
+    const status = session.attendance[m.id];
+    return `
+      <div class="attendance-row">
+        <div>
+          <div class="member-name">${m.name}</div>
+          <div class="member-group">${m.group}</div>
+        </div>
+        <button class="attendance-btn ${status === true ? 'present' : ''}" 
+                onclick="markAttendance('${m.id}', true)">
+          Present
+        </button>
+        <button class="attendance-btn ${status === false ? 'absent' : ''}" 
+                onclick="markAttendance('${m.id}', false)">
+          Absent
+        </button>
+        <button class="attendance-btn ${status === 'excused' ? 'excused' : ''}" 
+                onclick="markAttendance('${m.id}', 'excused')">
+          Excused
+        </button>
+      </div>
+    `;
+  }).join('');
+
+  document.getElementById('attendanceSave').style.display = 'block';
+}
+
+function markAttendance(memberId, status) {
+  if (!state.currentSession) return;
+  
+  // Toggle: if clicking same status, clear it
+  if (state.currentSession.attendance[memberId] === status) {
+    delete state.currentSession.attendance[memberId];
+  } else {
+    state.currentSession.attendance[memberId] = status;
+  }
+  
+  renderAttendanceList();
+}
+
+function saveAttendance() {
+  if (!state.currentSession) return;
+
+  // Update or add session to state
+  const existingIndex = state.sessions.findIndex(s => s.id === state.currentSession.id);
+  if (existingIndex >= 0) {
+    state.sessions[existingIndex] = state.currentSession;
+  }
+
+  DB.save('sessions', state.sessions);
+  showToast('Attendance saved successfully');
+  renderDashboard();
+  renderReports();
+  renderSessionsList();
+}
+
+// ══════════════════════════════════════════════
+//  REPORTS
+// ══════════════════════════════════════════════
+
+function renderReports() {
+  const loc = state.location;
+  document.getElementById('reportsLocation').textContent = loc;
+  
+  const sessions = state.sessions.filter(s => s.location === loc || loc === 'Joint');
+  const members = loc === 'Joint' ? state.members : state.members.filter(m => m.group === loc || m.group === 'Both' || m.group === 'Guest');
+
+  // Individual attendance table
+  const tbody = document.querySelector('#reportTable tbody');
+  const memberStats = members.map(m => {
+    let present = 0, absent = 0, excused = 0, total = 0;
+    
+    sessions.forEach(s => {
+      if (s.attendance[m.id] != null) {
+        total++;
+        if (s.attendance[m.id] === true) present++;
+        else if (s.attendance[m.id] === false) absent++;
+        else if (s.attendance[m.id] === 'excused') excused++;
+      }
+    });
+
+    const rate = total > 0 ? Math.round((present / total) * 100) : 0;
+    
+    return { ...m, present, absent, excused, total, rate };
+  }).sort((a, b) => b.rate - a.rate);
+
+  tbody.innerHTML = memberStats.map(m => {
+    const rateColor = m.rate >= 80 ? 'var(--green)' : m.rate >= 50 ? 'var(--gold)' : 'var(--red)';
+    return `
+      <tr>
+        <td>${m.name}</td>
+        <td>${m.group}</td>
+        <td>${m.present}</td>
+        <td>${m.absent}</td>
+        <td>${m.excused}</td>
+        <td style="color: ${rateColor}; font-weight: 600;">${m.rate}%</td>
+      </tr>
+    `;
+  }).join('');
+
+  // Session history table
+  const sessionTbody = document.querySelector('#sessionHistoryTable tbody');
+  const sortedSessions = sessions.sort((a, b) => b.date.localeCompare(a.date));
+  
+  sessionTbody.innerHTML = sortedSessions.map(s => {
+    const sessionMembers = s.location === 'Joint' ? state.members : state.members.filter(m => m.group === s.location || m.group === 'Both' || m.group === 'Guest');
+    const present = sessionMembers.filter(m => s.attendance[m.id] === true).length;
+    const total = sessionMembers.length;
+    const rate = total > 0 ? Math.round((present / total) * 100) : 0;
+    const rateColor = rate >= 80 ? 'var(--green)' : rate >= 50 ? 'var(--gold)' : 'var(--red)';
+    const date = new Date(s.date + 'T00:00:00');
+    
+    return `
+      <tr>
+        <td>${date.toLocaleDateString('en-ZA', { year: 'numeric', month: 'short', day: 'numeric' })}</td>
+        <td>${s.location}</td>
+        <td>${present}</td>
+        <td>${total}</td>
+        <td style="color: ${rateColor}; font-weight: 600;">${rate}%</td>
+      </tr>
+    `;
+  }).join('');
+}
+
+function exportReportPDF() {
+  if (!jsPDFReady || !window.jsPDF) {
+    showToast('PDF library not loaded yet. Please try again in a moment.', 'error');
+    console.error('jsPDF not ready. jsPDFReady:', jsPDFReady, 'window.jsPDF:', window.jsPDF);
+    return;
+  }
+
+  try {
+    const { jsPDF } = window;
+    const doc = new jsPDF();
+    
+    const loc = state.location;
+    const sessions = state.sessions.filter(s => s.location === loc || loc === 'Joint');
+    const members = loc === 'Joint' ? state.members : state.members.filter(m => m.group === loc || m.group === 'Both' || m.group === 'Guest');
+
+    // Title
+    doc.setFontSize(18);
+    doc.text(`CMFI SA Attendance Report - ${loc}`, 14, 20);
+    
+    doc.setFontSize(10);
+    doc.text(`Generated: ${new Date().toLocaleDateString('en-ZA')}`, 14, 28);
+    
+    // Summary stats
+    let y = 40;
+    doc.setFontSize(14);
+    doc.text('Summary', 14, y);
+    y += 8;
+    
+    doc.setFontSize(10);
+    doc.text(`Total Members: ${members.length}`, 14, y);
+    y += 6;
+    doc.text(`Total Sessions: ${sessions.length}`, 14, y);
+    y += 10;
+
+    // Individual attendance
+    doc.setFontSize(14);
+    doc.text('Individual Attendance', 14, y);
+    y += 8;
+
+    doc.setFontSize(9);
+    doc.text('Member', 14, y);
+    doc.text('Group', 70, y);
+    doc.text('Present', 110, y);
+    doc.text('Absent', 135, y);
+    doc.text('Excused', 160, y);
+    doc.text('Rate', 185, y);
+    y += 6;
+
+    members.forEach(m => {
+      let present = 0, absent = 0, excused = 0, total = 0;
+      
+      sessions.forEach(s => {
+        if (s.attendance[m.id] != null) {
+          total++;
+          if (s.attendance[m.id] === true) present++;
+          else if (s.attendance[m.id] === false) absent++;
+          else if (s.attendance[m.id] === 'excused') excused++;
+        }
+      });
+
+      const rate = total > 0 ? Math.round((present / total) * 100) : 0;
+
+      if (y > 270) {
+        doc.addPage();
+        y = 20;
+      }
+
+      doc.text(m.name.substring(0, 25), 14, y);
+      doc.text(m.group, 70, y);
+      doc.text(present.toString(), 110, y);
+      doc.text(absent.toString(), 135, y);
+      doc.text(excused.toString(), 160, y);
+      doc.text(rate + '%', 185, y);
+      y += 6;
+    });
+
+    doc.save(`CMFI_Attendance_${loc}_${new Date().toISOString().split('T')[0]}.pdf`);
+    showToast('PDF exported successfully');
+  } catch (error) {
+    console.error('PDF export error:', error);
+    showToast('Failed to export PDF: ' + error.message, 'error');
+  }
+}
+
+// ══════════════════════════════════════════════
+//  SESSIONS LIST
+// ══════════════════════════════════════════════
+
+function renderSessionsList() {
+  const container = document.getElementById('sessionsList');
+  const loc = state.location;
+  document.getElementById('sessionsLocation').textContent = loc;
+  
+  const sessions = state.sessions
+    .filter(s => s.location === loc || loc === 'Joint')
+    .sort((a, b) => b.date.localeCompare(a.date));
+
+  if (!sessions.length) {
+    container.innerHTML = '<div style="color: var(--text-muted); padding: 40px; text-align: center;">No sessions recorded yet</div>';
+    return;
+  }
+
+  container.innerHTML = sessions.map(s => {
+    const sessionMembers = s.location === 'Joint' ? state.members : state.members.filter(m => m.group === s.location || m.group === 'Both' || m.group === 'Guest');
+    const present = sessionMembers.filter(m => s.attendance[m.id] === true).length;
+    const absent = sessionMembers.filter(m => s.attendance[m.id] === false).length;
+    const excused = sessionMembers.filter(m => s.attendance[m.id] === 'excused').length;
+    const total = sessionMembers.length;
+    const rate = total > 0 ? Math.round((present / total) * 100) : 0;
+    const rateColor = rate >= 80 ? 'var(--green)' : rate >= 50 ? 'var(--gold)' : 'var(--red)';
+    
+    const date = new Date(s.date + 'T00:00:00');
+    const dateStr = date.toLocaleDateString('en-ZA', { 
+      weekday: 'short', 
+      year: 'numeric', 
+      month: 'short', 
+      day: 'numeric' 
+    });
+
+    return `
+      <div class="session-card" onclick="viewSession('${s.id}')">
+        <div class="session-header">
+          <div class="session-date">${dateStr}</div>
+          <div class="session-badge">${s.location}</div>
+        </div>
+        <div class="session-stats">
+          <span style="color: ${rateColor}; font-weight: 600;">${rate}%</span>
+          <span>·</span>
+          <span style="color: var(--green);">${present} present</span>
+          <span>·</span>
+          <span style="color: var(--red);">${absent} absent</span>
+          ${excused > 0 ? `<span>·</span><span style="color: var(--gold);">${excused} excused</span>` : ''}
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+function viewSession(sessionId) {
+  const session = state.sessions.find(s => s.id === sessionId);
+  if (!session) return;
+
+  // Switch to attendance page and load this session
+  document.getElementById('sessionDateInput').value = session.date;
+  state.location = session.location;
+  DB.save('location', session.location);
+  document.getElementById('headerLocation').textContent = session.location;
+  
+  showPage('attendance');
+  loadOrCreateSession();
+}
+
+// ══════════════════════════════════════════════
+//  DATA MANAGEMENT
+// ══════════════════════════════════════════════
+
+function exportData() {
+  const data = {
+    members: state.members,
+    sessions: state.sessions,
+    exportDate: new Date().toISOString()
+  };
+
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `cmfi-attendance-${new Date().toISOString().split('T')[0]}.json`;
+  a.click();
+  URL.revokeObjectURL(url);
+  showToast('Data exported successfully');
+}
+
+function confirmClearData() {
+  if (!confirm('Are you absolutely sure? This will delete ALL members and sessions. This cannot be undone!')) return;
+  if (!confirm('Last chance! Click OK to permanently delete all data.')) return;
+  
+  DB.clear();
+  state.members = [];
+  state.sessions = [];
+  state.currentSession = null;
+  
+  renderMembersPage();
+  renderAttendance();
+  renderReports();
+  renderSessionsList();
+  renderDashboard();
+  showToast('All data cleared', 'error');
+}
+
+// ══════════════════════════════════════════════
+//  DASHBOARD (Auto-calculated analytics)
+// ══════════════════════════════════════════════
+
+function renderDashboard() {
+  const loc = state.location;
+  document.getElementById('dashLocation').textContent = loc;
+  const sessions = state.sessions.filter(s => s.location === loc).sort((a,b) => a.date.localeCompare(b.date));
+  const members = loc === 'Joint' ? state.members : state.members.filter(m => m.group === loc || m.group === 'Both' || m.group === 'Guest');
+
+  // ─── Quick Stats ───
+  if (!sessions.length) {
+    document.getElementById('dashAvgPct').textContent = '—';
+    document.getElementById('dashAvgTrend').textContent = 'No sessions recorded yet';
+    document.getElementById('dashTotalSessions').textContent = '0';
+    document.getElementById('dashThisMonth').textContent = '';
+    document.getElementById('dashBestPct').textContent = '—';
+    document.getElementById('dashBestDate').textContent = '';
+    document.getElementById('dashTotalMembers').textContent = members.length;
+    document.getElementById('dashMemberGroups').textContent = '';
+    document.getElementById('dashWeeklyChart').innerHTML = '<div style="color:var(--text-muted);font-size:13px">No data yet</div>';
+    document.getElementById('dashMonthlyBars').innerHTML = '<div style="color:var(--text-muted);font-size:13px">No data yet</div>';
+    document.getElementById('dashAtRisk').innerHTML = '<div style="color:var(--text-muted);font-size:13px">No data yet</div>';
+    return;
+  }
+
+  // Calc per-session percentages
+  const pcts = sessions.map(s => {
+    const sm = s.location === 'Joint' ? state.members : state.members.filter(m => m.group === s.location || m.group === 'Both' || m.group === 'Guest');
+    const present = sm.filter(m => s.attendance[m.id] === true).length;
+    return { date: s.date, pct: sm.length ? Math.round(present / sm.length * 100) : 0, present, total: sm.length };
+  });
+
+  const avgPct = Math.round(pcts.reduce((s,p) => s+p.pct, 0) / pcts.length);
+  document.getElementById('dashAvgPct').textContent = avgPct + '%';
+  document.getElementById('dashAvgPct').className = 'dash-big ' + (avgPct >= 70 ? 'trend-up' : avgPct >= 50 ? 'trend-flat' : 'trend-down');
+
+  // Trend: compare last 4 vs previous 4
+  if (pcts.length >= 4) {
+    const recent = pcts.slice(-4);
+    const prev = pcts.slice(-8, -4);
+    const recentAvg = Math.round(recent.reduce((s,p)=>s+p.pct,0)/recent.length);
+    const prevAvg = prev.length ? Math.round(prev.reduce((s,p)=>s+p.pct,0)/prev.length) : recentAvg;
+    const diff = recentAvg - prevAvg;
+    const arrow = diff > 2 ? '↑' : diff < -2 ? '↓' : '→';
+    const cls = diff > 2 ? 'trend-up' : diff < -2 ? 'trend-down' : 'trend-flat';
+    document.getElementById('dashAvgTrend').innerHTML = `<span class="${cls}">${arrow} ${Math.abs(diff)}% vs prior 4 weeks</span>`;
+  } else {
+    document.getElementById('dashAvgTrend').textContent = 'Need 4+ sessions for trend';
+  }
+
+  document.getElementById('dashTotalSessions').textContent = sessions.length;
+  const now = new Date();
+  const thisMonthSessions = sessions.filter(s => { const d = new Date(s.date+'T00:00:00'); return d.getMonth()===now.getMonth() && d.getFullYear()===now.getFullYear(); });
+  document.getElementById('dashThisMonth').textContent = thisMonthSessions.length + ' this month';
+
+  const best = pcts.reduce((a,b) => a.pct > b.pct ? a : b);
+  document.getElementById('dashBestPct').textContent = best.pct + '%';
+  const bd = new Date(best.date+'T00:00:00');
+  document.getElementById('dashBestDate').textContent = bd.toLocaleDateString('en-ZA',{day:'numeric',month:'short'}) + ' · ' + best.present + '/' + best.total;
+
+  document.getElementById('dashTotalMembers').textContent = members.length;
+  const wCount = members.filter(m=>m.group==='Westdene').length;
+  const vCount = members.filter(m=>m.group==='VP').length;
+  const bCount = members.filter(m=>m.group==='Both').length;
+  document.getElementById('dashMemberGroups').textContent = (bCount ? bCount + ' shared' : '');
+
+  // ─── Weekly Trend Chart (bar chart) ───
+  const last8 = pcts.slice(-8);
+  document.getElementById('dashWeeklyLabel').textContent = 'Last ' + last8.length + ' sessions';
+  document.getElementById('dashWeeklyChart').innerHTML = last8.map(p => {
+    const d = new Date(p.date+'T00:00:00');
+    const lbl = d.toLocaleDateString('en-ZA',{day:'numeric',month:'short'});
+    const color = p.pct >= 80 ? 'var(--green)' : p.pct >= 50 ? 'var(--gold)' : 'var(--red)';
+    return `<div class="chart-col">
+      <div class="val" style="color:${color}">${p.pct}%</div>
+      <div class="bar" style="height:${Math.max(p.pct, 5)}%; background:${color}"></div>
+      <div class="lbl">${lbl}</div>
+    </div>`;
+  }).join('');
+
+  // ─── Monthly Comparison ───
+  const months = {};
+  pcts.forEach(p => {
+    const d = new Date(p.date+'T00:00:00');
+    const key = d.toLocaleDateString('en-ZA',{month:'short',year:'2-digit'});
+    if (!months[key]) months[key] = { sum:0, count:0 };
+    months[key].sum += p.pct;
+    months[key].count++;
+  });
+  const monthEntries = Object.entries(months).slice(-6);
+  document.getElementById('dashMonthlyBars').innerHTML = '<div class="bar-chart">' + monthEntries.map(([m,d]) => {
+    const avg = Math.round(d.sum/d.count);
+    return `<div class="bar-row">
+      <div class="bar-label">${m}</div>
+      <div class="bar-track"><div class="bar-fill ${avg>=80?'green':''}" style="width:${avg}%"></div></div>
+      <div class="bar-val">${avg}%</div>
+    </div>`;
+  }).join('') + '</div>';
+
+  // ─── At Risk Members ───
+  const memberRates = members.map(m => {
+    let present=0, total=0;
+    sessions.forEach(s => {
+      if (s.attendance[m.id] != null) { total++; if (s.attendance[m.id]===true) present++; }
+    });
+    return { name:m.name, pct:total?Math.round(present/total*100):0, present, total };
+  });
+  const atRisk = memberRates.filter(r => r.total >= 2 && r.pct < 50).sort((a,b)=>a.pct-b.pct);
+  if (atRisk.length) {
+    document.getElementById('dashAtRisk').innerHTML = atRisk.slice(0,8).map(r =>
+      `<div class="alert-card">
+        <div class="alert-dot"></div>
+        <div style="flex:1">
+          <div style="font-size:14px;font-weight:600">${r.name}</div>
+          <div style="font-size:12px;color:var(--text-muted)">${r.pct}% · ${r.present}/${r.total} sessions</div>
+        </div>
+      </div>`
+    ).join('');
+  } else {
+    document.getElementById('dashAtRisk').innerHTML = '<div style="color:var(--green);font-size:13px">✓ All members above 50%!</div>';
+  }
+
+}
+
+// ══════════════════════════════════════════════
+//  IMPORT DATA
+// ══════════════════════════════════════════════
+
+let pendingImport = null;
+
+function showImportModal() {
+  pendingImport = null;
+  document.getElementById('importFileName').textContent = 'No file selected';
+  document.getElementById('importBtn').disabled = true;
+  document.getElementById('importFileInput').value = '';
+  showModal('importModal');
+}
+
+function handleImportFile(input) {
+  const file = input.files[0];
+  if (!file) return;
+  document.getElementById('importFileName').textContent = file.name;
+  const reader = new FileReader();
+  reader.onload = function(e) {
+    try {
+      pendingImport = JSON.parse(e.target.result);
+      if (!pendingImport.members || !pendingImport.sessions) throw new Error('Invalid format');
+      document.getElementById('importBtn').disabled = false;
+      document.getElementById('importFileName').innerHTML = file.name + ' <span style="color:var(--green)">✓ Valid</span>';
+    } catch(err) {
+      pendingImport = null;
+      document.getElementById('importFileName').innerHTML = '<span style="color:var(--red)">Invalid JSON file</span>';
+      document.getElementById('importBtn').disabled = true;
+    }
+  };
+  reader.readAsText(file);
+}
+
+function doImport() {
+  if (!pendingImport) return;
+  const data = pendingImport;
+
+  // Merge members (add new ones, skip duplicates by name)
+  const existingNames = new Set(state.members.map(m => m.name.toLowerCase()));
+  let addedMembers = 0;
+  data.members.forEach(m => {
+    if (!existingNames.has(m.name.toLowerCase())) {
+      state.members.push({ ...m, id: generateUniqueId() });
+      existingNames.add(m.name.toLowerCase());
+      addedMembers++;
+    }
+  });
+
+  // Merge sessions (skip if same date+location exists)
+  const existingKeys = new Set(state.sessions.map(s => s.date + '|' + s.location));
+  let addedSessions = 0;
+  data.sessions.forEach(s => {
+    const key = s.date + '|' + s.location;
+    if (!existingKeys.has(key)) {
+      state.sessions.push({ ...s, id: generateUniqueId() });
+      existingKeys.add(key);
+      addedSessions++;
+    }
+  });
+
+  DB.save('members', state.members);
+  DB.save('sessions', state.sessions);
+  closeModal('importModal');
+  pendingImport = null;
+  renderMembersPage();
+  renderAttendance();
+  renderReports();
+  renderSessionsList();
+  showToast(`Imported ${addedMembers} members, ${addedSessions} sessions`, 'success');
+}
+
+// ══════════════════════════════════════════════
+//  SERVICE WORKER (offline)
+// ══════════════════════════════════════════════
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+
+// ══════════════════════════════════════════════
+//  INITIALIZE
+// ══════════════════════════════════════════════
+function init() {
+  document.getElementById('headerLocation').textContent = state.location;
+  renderDashboard();
+  renderAttendance();
+  
+  // Set today's date as default
+  const today = new Date().toISOString().split('T')[0];
+  document.getElementById('sessionDateInput').value = today;
+}
+
+init();
+</script>
+</body>
+</html>
